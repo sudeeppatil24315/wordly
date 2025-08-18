@@ -1,5 +1,5 @@
 # Use the official Rust image as builder
-FROM rust:1.81-slim as builder
+FROM rust:latest as builder
 
 # Install required system dependencies
 RUN apt-get update && apt-get install -y \
