@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Wordle Multiplayer</title>
+    <style>
+        body { font-family: sans-serif; display: flex; flex-direction: column; align-items: center; background: #121213; color: #fff; }
+        .grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 5px; margin-bottom: 20px; }
+        .cell { width: 50px; height: 50px; border: 2px solid #333; display: flex; justify-content: center; align-items: center; font-size: 2em; text-transform: uppercase; }
+        .correct { background-color: #538d4e; border-color: #538d4e; }
+        .present { background-color: #b59f3b; border-color: #b59f3b; }
+        .absent { background-color: #3a3a3c; border-color: #3a3a3c; }
+        #keyboard { margin-top: 20px; }
+        #keyboard button { font-size: 1.5em; padding: 10px; margin: 2px; }
+        .hidden { display: none; }
+    </style>
+</head>
+<body>
+    <h1>Wordle Multiplayer</h1>
+    
+    <div id="game-setup">
+        <input type="text" id="player-name" placeholder="Enter your name">
+        <input type="text" id="room-code" placeholder="Room code (optional)">
+        <button id="join-game">Join/Create Room</button>
+    </div>
+    
+    <div id="game-area" class="hidden">
+        <h2>Room: <span id="room-code-display"></span></h2>
+        <div id="wordle-grid" class="grid"></div>
+        <div id="keyboard"></div>
+    </div>
+
+    <script>
+        const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+        const wsUrl = `${protocol}//${window.location.host}/ws`;
+        const ws = new WebSocket(wsUrl);
+
+        ws.onopen = () => console.log("Connected to server");
+        ws.onclose = () => console.log("Disconnected from server");
+        ws.onmessage = (event) => {
+            const message = JSON.parse(event.data);
+            console.log("Received:", message);
+            handleServerMessage(message);
+        };
+
+        function sendMessage(type, data) {
+            ws.send(JSON.stringify({ type, data }));
+        }
+
+        function handleServerMessage(message) {
+            switch (message.type) {
+                case "RoomJoined":
+                    document.getElementById("game-setup").classList.add("hidden");
+                    document.getElementById("game-area").classList.remove("hidden");
+                    document.getElementById("room-code-display").textContent = message.data.room_code;
+                    createGrid(message.data.game.settings.max_guesses, message.data.game.settings.word_length);
+                    createKeyboard();
+                    break;
+                case "PlayerGuess":
+                    updateGrid(message.data.guess);
+                    break;
+                case "Error":
+                    alert("Error: " + message.data.message);
+                    break;
+            }
+        }
+
+        document.getElementById("join-game").onclick = () => {
+            const playerName = document.getElementById("player-name").value;
+            const roomCode = document.getElementById("room-code").value || null;
+            if (!playerName) {
+                alert("Please enter your name");
+                return;
+            }
+            sendMessage("JoinRoom", { room_code: roomCode, player_name: playerName, settings: null });
+        };
+        
+        let currentRow = 0;
+        let currentWord = "";
+        let wordLength = 5;
+        
+        function createGrid(rows, cols) {
+            wordLength = cols;
+            const grid = document.getElementById("wordle-grid");
+            for (let i = 0; i < rows; i++) {
+                for (let j = 0; j < cols; j++) {
+                    const cell = document.createElement("div");
+                    cell.classList.add("cell");
+                    cell.id = `cell-${i}-${j}`;
+                    grid.appendChild(cell);
+                }
+            }
+        }
+
+        function updateGrid(guess) {
+            for (let i = 0; i < guess.letters.length; i++) {
+                const cell = document.getElementById(`cell-${currentRow}-${i}`);
+                cell.textContent = guess.letters[i].char;
+                cell.classList.add(guess.letters[i].state.toLowerCase());
+            }
+            currentRow++;
+            currentWord = "";
+        }
+        
+        function createKeyboard() {
+            const keyboard = document.getElementById("keyboard");
+            const keys = "QWERTYUIOPASDFGHJKLZXCVBNM".split("");
+            keys.forEach(key => {
+                const button = document.createElement("button");
+                button.textContent = key;
+                button.onclick = () => handleKeyPress(key);
+                keyboard.appendChild(button);
+            });
+            const enter = document.createElement("button");
+            enter.textContent = "Enter";
+            enter.onclick = handleEnter;
+            keyboard.appendChild(enter);
+            const backspace = document.createElement("button");
+            backspace.textContent = "Bksp";
+            backspace.onclick = handleBackspace;
+            keyboard.appendChild(backspace);
+        }
+
+        function handleKeyPress(key) {
+            if (currentWord.length < wordLength) {
+                currentWord += key;
+                updateCurrentRowDisplay();
+            }
+        }
+        
+        function handleEnter() {
+            if (currentWord.length === wordLength) {
+                sendMessage("MakeGuess", { word: currentWord });
+            }
+        }
+        
+        function handleBackspace() {
+            currentWord = currentWord.slice(0, -1);
+            updateCurrentRowDisplay();
+        }
+        
+        function updateCurrentRowDisplay() {
+            for (let i = 0; i < wordLength; i++) {
+                const cell = document.getElementById(`cell-${currentRow}-${i}`);
+                cell.textContent = currentWord[i] || "";
+            }
+        }
+
+    </script>
+</body>
+</html>

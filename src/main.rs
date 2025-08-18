@@ -107,34 +107,64 @@ async fn handle_websocket_connection(
     state: Arc<AppStateInner>,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     use futures_util::{SinkExt, StreamExt};
-    use axum::extract::ws::{Message, WebSocket};
+    use axum::extract::ws::Message;
     use uuid::Uuid;
     use serde_json;
+    use websocket::messages::{ClientMessage, ServerMessage};
     
     let (mut sender, mut receiver) = socket.split();
     let player_id = Uuid::new_v4();
+    let mut current_room: Option<String> = None;
     
     tracing::info!("New WebSocket connection established: {}", player_id);
+    
+    // Send welcome message
+    let welcome = ServerMessage::RoomJoined {
+        room_code: "WELCOME".to_string(),
+        player_id,
+        game: game::Game::new("TEMP".to_string(), "HELLO".to_string(), game::GameSettings::default()),
+    };
+    
+    if let Ok(welcome_json) = serde_json::to_string(&welcome) {
+        let _ = sender.send(Message::Text(welcome_json)).await;
+    }
     
     // Handle incoming messages
     while let Some(msg) = receiver.next().await {
         match msg {
             Ok(Message::Text(text)) => {
-                tracing::debug!("Received message: {}", text);
-                // For now, just echo back a simple response
-                let response = serde_json::json!({
-                    "type": "echo",
-                    "message": "Server received your message",
-                    "original": text
-                });
+                tracing::debug!("Received message from {}: {}", player_id, text);
                 
-                if let Err(e) = sender.send(Message::Text(response.to_string())).await {
-                    tracing::error!("Failed to send response: {}", e);
-                    break;
+                // Parse client message
+                let response = match serde_json::from_str::<ClientMessage>(&text) {
+                    Ok(client_msg) => {
+                        match handle_client_message(client_msg, &player_id, &mut current_room, &state).await {
+                            Ok(server_msg) => server_msg,
+                            Err(e) => ServerMessage::Error { message: e },
+                        }
+                    }
+                    Err(_) => {
+                        // Try to handle as raw text for testing
+                        ServerMessage::Error {
+                            message: format!("Invalid message format. Send JSON like: {{\"type\": \"JoinRoom\", \"data\": {{\"room_code\": null, \"player_name\": \"Player1\", \"settings\": null}}}}"),
+                        }
+                    }
+                };
+                
+                // Send response
+                if let Ok(response_json) = serde_json::to_string(&response) {
+                    if let Err(e) = sender.send(Message::Text(response_json)).await {
+                        tracing::error!("Failed to send response: {}", e);
+                        break;
+                    }
                 }
             }
             Ok(Message::Close(_)) => {
                 tracing::info!("WebSocket connection closed: {}", player_id);
+                // Clean up player from room
+                if let Some(room_code) = &current_room {
+                    let _ = state.room_manager.leave_room(room_code, &player_id).await;
+                }
                 break;
             }
             Ok(Message::Ping(data)) => {
@@ -151,7 +181,126 @@ async fn handle_websocket_connection(
         }
     }
     
+    // Clean up on disconnect
+    if let Some(room_code) = &current_room {
+        let _ = state.room_manager.leave_room(&room_code, &player_id).await;
+    }
+    
     tracing::info!("WebSocket connection closed: {}", player_id);
     Ok(())
+}
+
+/// Handle individual client messages
+async fn handle_client_message(
+    message: websocket::messages::ClientMessage,
+    player_id: &uuid::Uuid,
+    current_room: &mut Option<String>,
+    state: &Arc<AppStateInner>,
+) -> Result<websocket::messages::ServerMessage, String> {
+    use websocket::messages::{ClientMessage, ServerMessage};
+    
+    match message {
+        ClientMessage::JoinRoom { room_code, player_name, settings } => {
+            let room_code = if let Some(code) = room_code {
+                // Join existing room
+                match state.room_manager.join_room(&code, player_name).await {
+                    Ok(_) => {
+                        *current_room = Some(code.clone());
+                        code
+                    }
+                    Err(e) => return Ok(ServerMessage::Error { message: e }),
+                }
+            } else {
+                // Create new room
+                match state.room_manager.create_room(settings).await {
+                    Ok(code) => {
+                        match state.room_manager.join_room(&code, player_name).await {
+                            Ok(_) => {
+                                *current_room = Some(code.clone());
+                                code
+                            }
+                            Err(e) => return Ok(ServerMessage::Error { message: e }),
+                        }
+                    }
+                    Err(e) => return Ok(ServerMessage::Error { message: e }),
+                }
+            };
+            
+            // Get game state
+            match state.room_manager.get_game(&room_code).await {
+                Ok(game) => Ok(ServerMessage::RoomJoined {
+                    room_code: room_code.clone(),
+                    player_id: *player_id,
+                    game,
+                }),
+                Err(e) => Ok(ServerMessage::Error { message: e }),
+            }
+        }
+        
+        ClientMessage::StartGame => {
+            if let Some(room_code) = current_room {
+                match state.room_manager.start_game(room_code).await {
+                    Ok(_) => {
+                        match state.room_manager.get_game(room_code).await {
+                            Ok(game) => Ok(ServerMessage::GameStarted { game }),
+                            Err(e) => Ok(ServerMessage::Error { message: e }),
+                        }
+                    }
+                    Err(e) => Ok(ServerMessage::Error { message: e }),
+                }
+            } else {
+                Ok(ServerMessage::Error { message: "Not in a room".to_string() })
+            }
+        }
+        
+        ClientMessage::MakeGuess { word } => {
+            if let Some(room_code) = current_room {
+                match state.room_manager.make_guess(room_code, player_id, &word).await {
+                    Ok(guess) => {
+                        // Check if it's correct
+                        let is_correct = guess.letters.iter().all(|l| l.state == game::LetterState::Correct);
+                        
+                        Ok(ServerMessage::PlayerGuess {
+                            player_id: *player_id,
+                            player_name: "Player".to_string(), // TODO: Get actual player name
+                            guess,
+                            is_correct,
+                        })
+                    }
+                    Err(e) => Ok(ServerMessage::Error { message: e }),
+                }
+            } else {
+                Ok(ServerMessage::Error { message: "Not in a room".to_string() })
+            }
+        }
+        
+        ClientMessage::GetGameState => {
+            if let Some(room_code) = current_room {
+                match state.room_manager.get_game(room_code).await {
+                    Ok(game) => Ok(ServerMessage::GameUpdate { game }),
+                    Err(e) => Ok(ServerMessage::Error { message: e }),
+                }
+            } else {
+                Ok(ServerMessage::Error { message: "Not in a room".to_string() })
+            }
+        }
+        
+        ClientMessage::LeaveRoom => {
+            if let Some(room_code) = current_room {
+                let _ = state.room_manager.leave_room(room_code, player_id).await;
+                *current_room = None;
+                Ok(ServerMessage::PlayerLeft {
+                    player_id: *player_id,
+                    player_name: "Player".to_string(),
+                })
+            } else {
+                Ok(ServerMessage::Error { message: "Not in a room".to_string() })
+            }
+        }
+        
+        ClientMessage::Ping => {
+            Ok(ServerMessage::Pong)
+        }
+    }
 }
 
