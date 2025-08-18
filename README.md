@@ -11,13 +11,19 @@ A real-time multiplayer Wordle game server built with Rust, supporting multiple 
 - 🎮 **Customizable games**: Time limits, rounds, hints
 - 🛡️ **Production ready**: Nginx config, systemd service, deployment scripts
 
-## 🚀 Quick Start
+## 🚀 Quick Deploy
+
+### One-Click Deployment
+
+[![Deploy on Railway](https://railway.app/button.svg)](https://railway.app/new/template/rust)
+
+[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy)
 
 ### Local Development
 
 ```bash
 # Clone and setup
-git clone <your-repo>
+git clone https://github.com/TerminalGambit/wordle-multiplayer.git
 cd wordle-multiplayer
 
 # Start development server (accessible on local network)
