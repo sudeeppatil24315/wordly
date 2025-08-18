@@ -5,4 +5,4 @@ cmds = ["cargo build --release"]
 cmd = "./target/release/wordle-multiplayer"
 
 [variables]
-RUST_VERSION = "1.75"
+RUST_VERSION = "1.81"
