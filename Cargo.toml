@@ -1,0 +1,33 @@
+[package]
+name = "wordle-multiplayer"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+# Web server framework
+axum = { version = "0.7", features = ["ws"] }
+# Async runtime
+tokio = { version = "1.0", features = ["full"] }
+# WebSocket support
+tokio-tungstenite = "0.21"
+# HTTP client/server types
+tower = "0.4"
+tower-http = { version = "0.5", features = ["fs", "cors"] }
+# JSON serialization
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+# UUID for unique IDs
+uuid = { version = "1.0", features = ["v4", "serde"] }
+# Random number generation
+rand = "0.8"
+# Async utilities
+futures-util = "0.3"
+# For handling time
+chrono = { version = "0.4", features = ["serde"] }
+# Environment variables
+dotenv = "0.15"
+# Logging
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+# HTTP client
+hyper = { version = "1.0", features = ["full"] }

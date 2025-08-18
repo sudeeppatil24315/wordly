@@ -1,0 +1,36 @@
+[Unit]
+Description=Multiplayer Wordle Server
+After=network.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=www-data
+Group=www-data
+WorkingDirectory=/opt/wordle-multiplayer
+Environment=RUST_LOG=wordle_multiplayer=info
+EnvironmentFile=/opt/wordle-multiplayer/.env.production
+ExecStart=/opt/wordle-multiplayer/target/release/wordle-multiplayer
+Restart=always
+RestartSec=10
+KillMode=mixed
+KillSignal=SIGTERM
+TimeoutStopSec=30
+
+# Security settings
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadWritePaths=/opt/wordle-multiplayer/logs
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictRealtime=true
+RestrictNamespaces=true
+
+# Resource limits
+LimitNOFILE=65536
+LimitNPROC=4096
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,23 @@
+services:
+  - type: web
+    name: wordle-multiplayer
+    env: rust
+    buildCommand: cargo build --release
+    startCommand: ./target/release/wordle-multiplayer
+    healthCheckPath: /health
+    envVars:
+      - key: PORT
+        value: 10000  # Render uses port 10000
+      - key: HOST
+        value: 0.0.0.0
+      - key: ENVIRONMENT
+        value: production
+      - key: RUST_LOG
+        value: wordle_multiplayer=info,tower_http=warn
+      - key: MAX_ROOMS
+        value: 5000
+      - key: CLEANUP_INTERVAL_HOURS
+        value: 12
+      - key: CORS_ALLOWED_ORIGINS
+        generateValue: true
+        sync: false
