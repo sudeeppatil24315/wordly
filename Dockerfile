@@ -16,6 +16,7 @@ COPY Cargo.toml Cargo.lock ./
 # Copy source code
 COPY src ./src
 COPY words ./words
+COPY static ./static
 
 # Build the application
 RUN cargo build --release
@@ -39,6 +40,7 @@ WORKDIR /app
 # Copy binary and words directory
 COPY --from=builder /app/target/release/wordle-multiplayer ./
 COPY --from=builder /app/words ./words
+COPY --from=builder /app/static ./static
 
 # Change ownership to app user
 RUN chown -R appuser:appuser /app
